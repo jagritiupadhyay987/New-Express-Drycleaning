@@ -4,6 +4,7 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  getDocFromServer,
   getDocs,
   limit,
   orderBy,
@@ -191,7 +192,7 @@ export async function ensureUserAccount(fbUser: User): Promise<AuthUser> {
   const isOwnerByEmail = email.toLowerCase() === OWNER_EMAIL.toLowerCase() && fbUser.emailVerified;
 
   try {
-    const snap = await getDoc(ref);
+    const snap = await getDocFromServer(ref);
     if (snap.exists()) {
       const mapped = mapUserDoc(snap.id, snap.data() as Record<string, unknown>);
       // Guarantee bootstrapped owner email is always treated as active owner
@@ -233,6 +234,21 @@ export async function ensureUserAccount(fbUser: User): Promise<AuthUser> {
       createdAt: new Date().toISOString(),
     };
   } catch (err) {
+    if (isOwnerByEmail) {
+      return {
+        id: fbUser.uid,
+        email,
+        username: email,
+        fullName:
+          clampStr(fbUser.displayName, 120) ||
+          clampStr(email.split('@')[0], 120) ||
+          'Shop Owner',
+        role: 'owner',
+        status: 'active',
+        isActive: true,
+        createdAt: new Date().toISOString(),
+      };
+    }
     handleFirestoreError(err, OperationType.WRITE, path);
   }
 }

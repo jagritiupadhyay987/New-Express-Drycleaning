@@ -22,6 +22,7 @@ interface ToastState {
 export default function App() {
   const [booting, setBooting] = useState(true);
   const [user, setUser] = useState<AuthUser | null>(null);
+  const [authError, setAuthError] = useState<string | null>(null);
 
   const [activePage, setActivePage] = useState<AppPage>('dashboard');
   const [openBillId, setOpenBillId] = useState<string | null>(null);
@@ -48,15 +49,23 @@ export default function App() {
         return;
       }
 
-      ensureUserAccount(fbUser)
+      Promise.race([
+        ensureUserAccount(fbUser),
+        new Promise<never>((_, reject) => {
+          window.setTimeout(
+            () => reject(new Error('Firebase is taking too long to respond. Check the internet connection and Firebase project settings, then try again.')),
+            15000
+          );
+        }),
+      ])
         .then((account) => {
+          setAuthError(null);
           setUser(account);
         })
         .catch((err) => {
-          notify(
-            err instanceof Error ? err.message : 'Could not load your account profile.',
-            'error'
-          );
+          const message =
+            err instanceof Error ? err.message : 'Could not load your account profile.';
+          setAuthError(message);
           setUser(null);
         })
         .finally(() => {
@@ -93,7 +102,7 @@ export default function App() {
   }
 
   if (!user) {
-    return <AuthScreen />;
+    return <AuthScreen initialError={authError} />;
   }
 
   if (user.status !== 'active') {

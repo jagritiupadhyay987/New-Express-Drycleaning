@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { signInWithPopup } from 'firebase/auth';
+import { useEffect, useState } from 'react';
+import { getRedirectResult, signInWithPopup, signInWithRedirect } from 'firebase/auth';
 import { LogOut, Clock, ShieldCheck } from 'lucide-react';
 import { auth, googleProvider } from '../lib/firebase.ts';
 import { BUSINESS_INFO, type AuthUser, type BillDetail } from '../types.ts';
@@ -8,6 +8,7 @@ import { BillBookPreview } from './BillBookPreview.tsx';
 interface AuthScreenProps {
   pendingUser?: AuthUser | null;
   onLogoutPending?: () => void;
+  initialError?: string | null;
 }
 
 const SAMPLE_PREVIEW_BILL: BillDetail = {
@@ -62,9 +63,21 @@ const SAMPLE_PREVIEW_BILL: BillDetail = {
   payments: [],
 };
 
-export function AuthScreen({ pendingUser, onLogoutPending }: AuthScreenProps) {
+export function AuthScreen({ pendingUser, onLogoutPending, initialError = null }: AuthScreenProps) {
   const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(initialError);
+
+  useEffect(() => {
+    setError(initialError);
+  }, [initialError]);
+
+  useEffect(() => {
+    void getRedirectResult(auth)
+      .catch((err) => {
+        const msg = err instanceof Error ? err.message : 'Unable to complete Google sign-in.';
+        setError(msg);
+      });
+  }, []);
 
   async function handleGoogleSignIn() {
     setError(null);
@@ -73,8 +86,16 @@ export function AuthScreen({ pendingUser, onLogoutPending }: AuthScreenProps) {
       await signInWithPopup(auth, googleProvider);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Unable to sign in with Google.';
-      if (msg.includes('popup-closed-by-user')) {
+      if (msg.includes('auth/unauthorized-domain')) {
+        setError(
+          'Google sign-in is blocked because this website domain is not authorized in Firebase. Add this domain under Firebase Console > Authentication > Settings > Authorized domains.'
+        );
+      } else if (msg.includes('auth/popup-blocked')) {
+        await signInWithRedirect(auth, googleProvider);
+      } else if (msg.includes('popup-closed-by-user')) {
         setError('Sign-in popup was closed before completing.');
+      } else if (msg.includes('Cross-Origin-Opener-Policy') || msg.includes('window.closed')) {
+        await signInWithRedirect(auth, googleProvider);
       } else {
         setError(msg);
       }
